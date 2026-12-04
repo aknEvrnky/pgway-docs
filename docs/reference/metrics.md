@@ -1,10 +1,24 @@
 # Metrics reference
 
-pgway exports **OpenTelemetry metrics** over **OTLP/gRPC** (push) when `[otel] enabled = true`. There is no Prometheus `/metrics` scrape endpoint.
+pgway has two metrics paths:
 
-Point `otel.endpoint` at your collector; scrape Prometheus / build Grafana dashboards from your own stack — or run the bundled [Observability stack](../guides/observability.md). See [Configuration](../getting-started/configuration.md) for keys.
+1. **OpenTelemetry (opt-in)** — push OTLP/gRPC when `[otel] enabled = true`. There is no Prometheus `/metrics` scrape endpoint. Point `otel.endpoint` at your collector; scrape Prometheus / build Grafana dashboards from your own stack — or run the bundled [Observability stack](../guides/observability.md). See [Configuration](../getting-started/configuration.md) for keys. Export uses **TLS by default**; set `otel.insecure = true` only for plaintext collectors.
+2. **Dashboard internal metrics (always on)** — low-cardinality, in-memory pipeline for the dashboard HTTP API. Independent of OTel; see [Dashboard internal metrics](#dashboard-internal-metrics) below.
 
-Export uses **TLS by default**. Set `otel.insecure = true` only when the collector listens on plaintext OTLP/gRPC (e.g. a local dev collector).
+## Dashboard internal metrics
+
+Agents (or the all-in-one process) fold proxy outcomes into 10-second windows and ship them to the control plane. The CP rolls windows into 1-minute and 5-minute tiers and serves:
+
+| Endpoint | Purpose |
+|----------|---------|
+| `GET /api/v1/metrics/summary` | Totals + average req/s over `range=1h\|6h\|24h` |
+| `GET /api/v1/metrics/series` | Per-step series for `metric=requests\|bytes\|latency_p95` |
+
+Cardinality is `entrypoint × protocol × result` (plus balancer on counters). Queries include windows that have not been rolled up yet, so the dashboard trails live traffic by roughly one 10s window plus the 10s report interval. History is **not** persisted across restarts. Duration histograms use the same explicit bucket boundaries as `pgway.proxy.duration` so dashboard percentiles stay consistent with Grafana views of the OTLP export.
+
+Transport: agent-authenticated `MetricsService.ReportMetrics` (unary batch). All-in-one `pgway` wires an in-process reporter instead of a gRPC loopback.
+
+Details and examples: [Dashboard guide](../guides/dashboard.md#metrics-api-internal-pipeline).
 
 ## Resource attributes
 
